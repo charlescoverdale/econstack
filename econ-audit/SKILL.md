@@ -116,8 +116,8 @@ The audit runs structured checks across these categories. Checks are framework-a
 |---------|--------|-----------|
 | **Counterfactual** | Is Do Nothing specified? Is it dynamic (not static)? Are all benefits incremental to it? | All |
 | **Additionality** | Deadweight, displacement, leakage applied? Rates defensible? Not applied to carbon? | All |
-| **Discounting** | Framework-appropriate rate? Declining vs flat correct? Health at 1.5% if applicable? | All |
-| **Optimism bias** | Applied at the right rate for project type and stage? | `uk-gb` only |
+| **Discounting** | Framework-appropriate rate? Declining vs flat correct? For uk-gb appraisals from 28 October 2026, one STPR for every row, with future real health values uprated 2% a year (no separate 1.5% health rate)? | All |
+| **Optimism bias** | Table 1 upper bound for the project type, reduced only with evidenced mitigation? | `uk-gb` only |
 | **Double counting** | Construction jobs + capex? Journey time + land value? Gross earnings + tax? | All |
 | **Transfers** | Tax receipts, welfare payments correctly excluded from social CBA? | All |
 | **Sunk costs** | Prior spend excluded? | All |
@@ -171,7 +171,7 @@ Rank issues by severity:
 
 For each critical and high issue, propose a concrete fix. Example fixes:
 - "Add a dynamic counterfactual describing deterioration of existing assets over the appraisal period."
-- "Apply 24% optimism bias uplift to capital costs per HMT Table 1 for this project type and stage."
+- "Apply the 24% optimism bias uplift to capital costs (HMT Table 1 upper bound for standard buildings), reduced only with evidenced mitigation."
 - "Remove council tax receipts from the benefits table; note in a separate fiscal annex."
 - "Compute additionality using 20% deadweight, 25% displacement, 10% leakage; current analysis uses unadjusted gross benefits."
 
@@ -336,10 +336,11 @@ An audit is a methodology check, not a redo of the analysis:
 ## Framework-specific checks
 
 ### `uk-gb`
-- Optimism bias at Table 1 rates per project type and stage.
-- Distributional weights applied if benefits materially affect low-income groups (Annex 4).
+- Optimism bias at the Table 1 upper bound for the project type, reduced only with evidenced mitigation; the lower bound is the target by contract award. Table 1 has no stage-specific rates.
+- Distributional weights applied if benefits materially affect low-income groups (Green Book 2026, chapter 7).
+- No marginal excess tax burden: the Green Book sets none and says the costs of raising public funds should not generally be included (2026 edition, paragraph 6.44). Flag a METB uplift as an error unless another framework that sets the rate is cited.
 - Aqua Book RIGOUR: Repeatable, Independent, Grounded, Objective, Uncertainty-managed, Robust.
-- Green Book 2026 updates: BCR misuse, carbon pre-discounting, wellbeing valuation; and from 28 October 2026 a single STPR for all proposals (the separate 1.5% health rate is withdrawn), welfare-weight elasticity 1.25 (was 1.3), and no discounting beyond year 125.
+- Green Book 2026 updates: BCR misuse, carbon pre-discounting, wellbeing valuation; and from 28 October 2026 a single STPR for all proposals (the separate 1.5% health rate is replaced by uprating future real health values 2% a year, paragraph 8.58), welfare-weight elasticity 1.25 (was 1.3), and no discounting beyond year 125.
 
 ### `eu-brg`
 - SME test applied if business-affecting.

@@ -1,6 +1,6 @@
 ---
 name: cost-benefit
-description: Cost-benefit analysis. Produces economic NPV and financial NPV side by side, with BCR, optimism bias (with mitigation), Marginal Excess Tax Burden, real-terms rebasing, WELLBY / QALY / VPF wellbeing valuation, sensitivity, switching values, EANC for unequal-life options, validation gate, and a one-line headline verdict (socially worthwhile vs financially self-sustaining). Backed by the greenbook R package (HM Treasury Green Book primitives) when available, with graceful fallback. Supports HMT Green Book, EU Better Regulation, World Bank, ADB, and Victorian HVHR. Reads a longlist markdown file directly via --from.
+description: Cost-benefit analysis. Produces economic NPV and financial NPV side by side, with BCR, optimism bias (with mitigation), an optional Marginal Excess Tax Burden (off by default: the Green Book sets none), real-terms rebasing, WELLBY / QALY / VPF wellbeing valuation, sensitivity, switching values, EANC for unequal-life options, validation gate, and a one-line headline verdict (socially worthwhile vs financially self-sustaining). Backed by the greenbook R package (HM Treasury Green Book primitives) when available, with graceful fallback. Supports HMT Green Book, EU Better Regulation, World Bank, ADB, and Victorian HVHR. Reads a longlist markdown file directly via --from.
 allowed-tools:
   - Bash
   - Read
@@ -58,11 +58,11 @@ Default output: one clean deliverable with headline verdict, options, costs, ben
 - `--section <name>` : Emit only one sub-component. Options: `full` (default), `headline`, `costs`, `benefits`, `economic`, `financial`, `sensitivity`, `stakeholder`, `validation`. Combinable with commas.
 - `--format <type>` : Output format(s). `markdown` (default, always generated), `xlsx`, `word`, `pptx`, `pdf`, or `all`. Comma-separate for multiple.
 - `--distributional` : Apply Green Book iso-elastic welfare weights (eta = 1.25 since the October 2026 update; 1.3 before), reference = median equivalised income. Silent if not set.
-- `--stage <name>` : `soc` (Strategic Outline Case), `obc` (Outline Business Case, default), `fbc` (Full Business Case). Drives the optimism bias uplift.
+- `--stage <name>` : `soc` (Strategic Outline Case), `obc` (Outline Business Case, default), `fbc` (Full Business Case). Recorded in the output. It does not pick a different optimism bias figure: HMT Table 1 gives one upper and one lower bound per project type (see 2.4).
 - `--ob-mitigation <pct>` : Optimism bias mitigation factor in `[0, 1]`. Default `0`. Use `0.3` to `0.5` once an active risk register is in place. Greenbook: `gb_apply_ob(mitigation = ...)`.
 - `--price-base <year>` : Price base year for real-terms rebasing. Default = current calendar year. All cash inputs are re-based via `gb_rebase()` before discounting. Greenbook: `gb_deflator()` / `gb_real()` / `gb_rebase()`.
-- `--carbon-scenario <name>` : `low` / `central` (default) / `high`. Pulls from the consolidated DESNZ Nov-2023 series. Greenbook: `gb_carbon_value()`.
-- `--schedule <name>` : `standard` (default and, since HM Treasury's October 2026 update, the only schedule: one STPR for all proposals). `health` (1.5% baseline) and `catastrophic` (3.0%) exist only with `--vintage 2003`, for reproducing appraisals made before 28 October 2026.
+- `--carbon-scenario <name>` : `low` / `central` (default) / `high`. Pulls from the consolidated DESNZ series (data tables October 2026, 2025 prices). Greenbook: `gb_carbon_value()`.
+- `--schedule <name>` : `standard` (default and, since HM Treasury's October 2026 update, the only schedule: one STPR for all proposals). `health` (1.5% baseline) and `reduced` (3.0% baseline, pure time preference excluded; greenbook before 0.3.0 called it `catastrophic`) exist only with `--vintage 2003`, for reproducing appraisals made before 28 October 2026.
 - `--vintage <id>` : STPR vintage. `2026-10` (default: 3.00% years 1-30, 2.50% 31-75, 2.25% 76-125, no discounting beyond year 125) or `2003` (the pre-October 2026 schedule, 3.5% declining to 1.0%). Passed to the bridge as `vintage`.
 - `--horizon <years>` : Override the default appraisal period (60 infrastructure / 30 programmes / 10 IT). For horizons > 30 years the kinked STPR schedule kicks in automatically.
 - `--cea` : Cost-effectiveness mode. When monetisation of the dominant benefit is impossible (low-monetisability flag from /longlist), replaces BCR with cost per output unit. Greenbook: `gb_cost_per_unit()`.
@@ -73,7 +73,7 @@ Default output: one clean deliverable with headline verdict, options, costs, ben
 
 | Flag | Discount rate | Optimism bias | Carbon price | VPF / VSL | VTTS | METB | Wellbeing |
 |------|--------------|---------------|--------------|-----------|------|------|-----------|
-| `uk-gb` | Kinked STPR (October 2026): 3.00% y1-30, 2.50% y31-75, 2.25% y76-125; no discounting beyond y125 | Mott MacDonald 2002 by project type, with `--ob-mitigation` | DESNZ Nov-2023 single consolidated series, low/central/high | DfT TAG v2.03FC anchor 2023 = GBP 2.474m WTP, +2% real per capita growth | DfT TAG Data Book | **20% on tax-financed costs (mandatory)** | WELLBY GBP 13k (2019 prices); QALY GBP 70k (2024 prices, DHSC) |
+| `uk-gb` | Kinked STPR (October 2026): 3.00% y1-30, 2.50% y31-75, 2.25% y76-125; no discounting beyond y125 | HMT Table 1 (Mott MacDonald 2002) upper bound by project type, with `--ob-mitigation` | DESNZ single consolidated series (data tables October 2026, 2025 prices), low/central/high | DfT TAG v2.03 (May 2026): GBP 2.483m willingness to pay, GBP 2.653m total, 2023 prices and values | DfT TAG Data Book | Not applied: the Green Book sets no METB (2026 edition, paragraph 6.44) | WELLBY GBP 13k (2019 prices); QALY GBP 70k (2020-21 prices, Green Book paragraph 8.57), future health values uprated 2% a year |
 | `eu-brg` | 3% advanced / 5% convergence (flat) | Not used; scenario sensitivity | EU ETS + EC shadow | EUR 3.6m (DG MOVE) | EU TEN-T values | n/a | n/a |
 | `wb` | 6% (country-specific ERR) | Not used; scenario sensitivity | WB shadow (USD 40-80/tCO2e, rising to 50-100 by 2030) | By country income group | Local shadow wages | n/a | n/a |
 | `adb` | 9% EIRR (6% for climate / health / education per 2017 revision) | Not used; switching values mandatory | ADB shadow (USD 36.30+/tCO2e) | Country-specific | ADB shadow wages | n/a | n/a |
@@ -122,7 +122,7 @@ Skip the interactive entry and proceed to Step 2.
 
 Do NOT ask perspective, referent group, distributional weights, sensitivity method, appraisal period, optimism bias rate, or discount rate. Detect sector from the description. Default:
 - Appraisal period: 60 years (infrastructure), 30 years (programmes), 10 years (IT). Override with `--horizon`.
-- Optimism bias: HMT supplementary Table 1 for the detected project type and stage. Mitigation factor 0 unless `--ob-mitigation` is set.
+- Optimism bias: HMT supplementary Table 1 upper bound for the detected project type. Mitigation factor 0 unless `--ob-mitigation` is set.
 - Additionality: 20% deadweight, 25% displacement, 10% leakage (net factor 0.54) unless user provides different values.
 - Perspective: social / national for government sponsors; investor for private sponsors.
 - Referent group: all residents of the host country (or region for au-vic).
@@ -174,35 +174,33 @@ construction_years == 1: all capex in year 0.
 
 #### 2.4 Optimism bias with mitigation (uk-gb)
 
-Lookup the project category and apply the percentage from the Mott MacDonald 2002 table (greenbook: `gb_optimism_bias()` then `gb_apply_ob(..., mitigation = ...)`). Mitigation reduces the uplift proportionally:
+Look up the project category in HMT's optimism bias guidance, Table 1 (prepared from Mott MacDonald 2002), and start from its upper bound (greenbook: `gb_optimism_bias()` then `gb_apply_ob(..., mitigation = ...)`). Mitigation reduces the uplift proportionally:
 
 ```
 ob_effective = ob_raw * (1 - mitigation)
 adjusted_capex = capex * (1 + ob_effective)
 ```
 
-Default mitigation = 0. Set `--ob-mitigation 0.3` to `0.5` once an active risk register is in place. Typical raw uplifts: 24-44% at SOC stage, 12-24% at OBC, 3-10% at FBC. **No optimism bias on opex** unless the user explicitly states a duration uplift.
+Default mitigation = 0. Set `--ob-mitigation 0.3` to `0.5` once an active risk register is in place. The upper bounds are the average optimism bias found at outline business case stage, so earlier stages may need more (guidance paragraph 3.3); the lower bounds are the level to aim for by contract award with effective risk management (paragraph 3.23). Capital expenditure upper / lower bounds: standard buildings 24% / 2%, non-standard buildings 51% / 4%, standard civil engineering 44% / 3%, non-standard civil engineering 66% / 6%, equipment and development 200% / 10%. **No optimism bias on opex**, except outsourcing projects, whose 41% / 0% bounds are measured on operating expenditure (greenbook: `dimension = "opex"`; the table gives outsourcing no capex or duration figure).
 
 For `eu-brg`, `wb`, `adb`: skip OB; rely on scenario sensitivity. For `au-vic`: use Vic DTF ILG P50/P90 in place of OB.
 
-#### 2.5 METB (Marginal Excess Tax Burden) — uk-gb mandatory
+#### 2.5 METB (Marginal Excess Tax Burden): not applied under uk-gb
 
-For tax-financed costs (any cost line where the sponsor is `government` or where the longlist tag indicates public funding), apply 20% METB after optimism bias. Greenbook: `gb_metb(rate = 0.20)`. Bridge action: `metb`.
+No edition of the Green Book sets a marginal excess tax burden. The 2026 edition says the costs of raising public funds should not generally be included in appraisal, because most proposals are funded from budgets fixed in advance (paragraph 6.44); the 2018 and 2022 editions leave them out of shortlist appraisal (paragraph 5.9). So for `uk-gb`, do **not** apply METB, whatever the sponsor. Report `metb_applied: no`.
 
-```
-costs_with_metb = costs_after_ob * (1 + 0.20)
-```
+The one exception is a private finance model option: the Green Book then adds a sensitivity that discounts the costs of each shortlisted option at the gilt rate (Annex A, paragraphs A.17 and A.18). That is a separate discounting test, not an uplift.
 
-This is mandatory under Green Book 2022 §5.36. **Skip METB only when sponsor is `private` or `philanthropic`** (no distortion from raising the funds). Show as a dedicated row in Table 2 (Costs).
+Apply a METB only if the user explicitly asks for one and supplies the rate and the framework that sets it. Greenbook: `gb_metb(rate = <rate>)` (no default rate since greenbook 0.3.0). Bridge action: `metb`. Show it as a dedicated row in Table 2 (Costs) and say which framework set the rate.
 
 #### 2.6 Wellbeing valuation (WELLBY / QALY / VPF)
 
-When a benefit row's quantification method is one of `wellby`, `qaly`, or `vpf`, **route the monetisation through the dedicated greenbook function** rather than generic prices. They are discounted on the standard STPR like every other row: HM Treasury withdrew the separate 1.5% health rate in October 2026.
+When a benefit row's quantification method is one of `wellby`, `qaly`, or `vpf`, **route the monetisation through the dedicated greenbook function** rather than generic prices. They are discounted on the standard STPR like every other row: HM Treasury replaced the separate 1.5% health rate in October 2026. Instead, **uprate future real health values (QALY rows) by 2% a year before discounting** (Green Book, October 2026, paragraph 8.58): `value_t * 1.02^t`, greenbook `gb_health_uplift()`. The QALY value is GBP 70,000 in 2020-21 prices; NICE's cost-effectiveness range is GBP 25,000 to GBP 35,000 per QALY gained (March 2026) and is not a price-based value.
 
 ```
 WELLBY:  echo '{"action":"wellby","life_satisfaction_change":0.5,"persons":1000,"years":3}' | bridge
 QALY:    echo '{"action":"qaly","qalys":120,"scenario":"dhsc","base_year":2024}' | bridge
-VPF:     echo '{"action":"vpf","year":2026,"series":"central"}' | bridge
+VPF:     echo '{"action":"vpf","year":2023,"series":"central"}' | bridge
 ```
 
 Vintage and base year flow through to the KEY NUMBERS block.
@@ -218,9 +216,9 @@ post-ramp:
 
 Default ramp: 3 years for infrastructure, 1 year for programmes. `growth_rate` defaults to 0; override only for programmes with documented per-capita growth (e.g. transport demand).
 
-#### 2.8 Carbon valuation (DESNZ Nov-2023 single consolidated series)
+#### 2.8 Carbon valuation (DESNZ single consolidated series, 2025 prices)
 
-For uk-gb, use the consolidated `central` series (DESNZ Nov-2023 collapsed the historical traded / non-traded split). Override with `--carbon-scenario {low|central|high}`. Bridge action: `carbon_npv`.
+For uk-gb, use the consolidated `central` series (DESNZ collapsed the historical traded / non-traded split in November 2023; the October 2026 data tables restate it in 2025 prices, for 2020 to 2050). Override with `--carbon-scenario {low|central|high}`. Bridge action: `carbon_npv`.
 
 ```
 phases: 'embodied' (construction years, always a cost) and 'operational' (in-use)
@@ -388,7 +386,7 @@ In all backends, enforce these checks:
 
 1. **Counterfactual present**: Do Nothing option must exist with a non-empty description.
 2. **Optimism bias applied to capex** when framework is `uk-gb` and project is investment-type.
-3. **METB applied** when uk-gb and sponsor is government-funded (no exception for blended).
+3. **No METB under uk-gb** unless the user explicitly asked for one and named the framework that sets the rate. A METB added by default is a validation failure.
 4. **No transfers in benefits**: tax receipts, welfare payments, intra-government grants, pure VAT recovery flagged and removed.
 5. **No double counts**: construction employment + capex; journey time savings + land value uplift; gross earnings + tax receipts; PV of carbon savings + carbon credits sold.
 6. **Carbon split**: if any embodied or operational carbon is in scope, it appears as its own row (not bundled into capex).
@@ -434,7 +432,7 @@ metb_applied: [yes|no]
 metb_rate_pct: [val or n/a]
 additionality_factor: [val]
 distributional_eta: [val or n/a]
-discount_schedule: [standard|health|catastrophic]  # health/catastrophic only with vintage 2003
+discount_schedule: [standard|health|reduced]  # health/reduced only with vintage 2003
 discount_rate_baseline_pct: [val]
 appraisal_period: [val]
 price_base_year: [val]
@@ -488,12 +486,12 @@ Table 2: Cost streams ([currency] [price base] prices, discounted at [rate]).
 
 | Cost category | Cash flow | Undiscounted ([currency]m) | OB raw / mitigated | METB | Adjusted ([currency]m) | PV ([currency]m) |
 |--------------|:---------:|---------------------------:|-------------------:|-----:|----------------------:|------------------:|
-| Capital | Cash out | [val] | [X]% / [Y]% effective | +20% | [val] | [val] |
-| Operating | Cash out | [val] | 0% | +20% | [val] | [val] |
-| [Other] | [tag] | [val] | [val]% | [+20% or n/a] | [val] | [val] |
+| Capital | Cash out | [val] | [X]% / [Y]% effective | n/a | [val] | [val] |
+| Operating | Cash out | [val] | 0% | n/a | [val] | [val] |
+| [Other] | [tag] | [val] | [val]% | n/a | [val] | [val] |
 | **Total** | | **[val]** | | | **[val]** | **[val]** |
 
-The METB column is `+20%` for tax-financed (government / blended) costs and `n/a` for private / philanthropic sponsors. Set to `n/a` for non-uk-gb frameworks.
+The METB column is `n/a` unless the user explicitly asked for a METB and named the framework that sets the rate (see 2.5); the Green Book sets none. Drop the column if it is `n/a` throughout.
 
 ## Benefits
 
@@ -633,13 +631,13 @@ If `--no-audit` was set, omit the `Audit:` field from the headline. If `BACKEND=
 
 ### `uk-gb` (UK HMT Green Book)
 - Kinked STPR (October 2026): 3.00% years 1-30, 2.50% 31-75, 2.25% 76-125, no discounting beyond year 125 (greenbook `gb_stpr()`; `vintage = "2003"` for the earlier 3.5% schedule).
-- Optimism bias mandatory on capital costs per HMT supplementary Table 1 (Mott MacDonald 2002) by project type and stage. Mitigation factor 0 unless `--ob-mitigation` is set; typical 30-50% reduction once an active risk register is in place.
-- **METB of 20% on all tax-financed costs** (mandatory per Green Book 2022 §5.36). Skip only when sponsor is private or philanthropic.
+- Optimism bias mandatory on capital costs per HMT supplementary Table 1 (Mott MacDonald 2002) by project type, starting from the upper bound. Mitigation factor 0 unless `--ob-mitigation` is set; typical 30-50% reduction once an active risk register is in place.
+- **No METB.** The Green Book sets no marginal excess tax burden and says the costs of raising public funds should not generally be included (2026 edition, paragraph 6.44). For a private finance option, add the gilt-rate sensitivity in Annex A instead.
 - Real-terms rebasing via the bundled HMT October 2026 (Budget) GDP deflator, outturn to 2025 and OBR forecasts to 2031. Set price base via `--price-base`.
 - Additionality: standard 20% deadweight, 25% displacement, 10% leakage unless user overrides.
-- Health outcomes are discounted on the standard STPR, like all other rows (HM Treasury withdrew the 1.5% health rate in October 2026).
-- WELLBY (HMT Wellbeing Guidance July 2021), QALY (DHSC supplementary), VPF (DfT TAG v2.03FC) all sourced from greenbook with vintage metadata.
-- Carbon: DESNZ Nov-2023 single consolidated series (`low` / `central` / `high`); historical traded vs non-traded split has been retired.
+- Health outcomes are discounted on the standard STPR, like all other rows, after uprating future real health values by 2% a year (Green Book, October 2026, paragraph 8.58). This replaced the 1.5% health rate in October 2026.
+- WELLBY (HMT Wellbeing Guidance July 2021), QALY (Green Book, October 2026, paragraph 8.57: GBP 70,000 in 2020-21 prices), VPF (DfT TAG data book v2.03, May 2026) all sourced from greenbook with vintage metadata.
+- Carbon: DESNZ single consolidated series (`low` / `central` / `high`; data tables October 2026, 2025 prices); historical traded vs non-traded split has been retired.
 - Referent group analysis mandatory if stakeholder groups cross the national boundary.
 - Distributional weights (iso-elastic, eta = 1.25 since October 2026, reference = median equivalised income) under `--distributional`.
 
@@ -676,20 +674,20 @@ If `--no-audit` was set, omit the `Audit:` field from the headline. If `BACKEND=
 
 - **Counterfactual is mandatory.** Every benefit and cost is incremental to Do Nothing. The counterfactual must be dynamic, not a static snapshot of today.
 - **One interactive moment.** Step 1 collects project, options, costs, benefits in one batch. No other AskUserQuestion calls unless a longlist file is malformed.
-- **Silent working.** Do not narrate the discount computation, optimism bias lookup, METB, real-terms rebasing, or sensitivity logic. Show the result.
-- **METB is mandatory under Green Book 2022 §5.36** for tax-financed costs (uk-gb, sponsor government or blended). 20% rate. Skip only when sponsor is private or philanthropic.
+- **Silent working.** Do not narrate the discount computation, optimism bias lookup, real-terms rebasing, or sensitivity logic. Show the result.
+- **No METB under uk-gb.** No Green Book edition sets one; the 2026 edition says the costs of raising public funds should not generally be included (paragraph 6.44). Apply one only on explicit request, with the rate and the framework that sets it.
 - **Optimism bias mitigation never zero by handwaving.** If the user claims mitigation > 0, the validation gate requires a corresponding risks block on the longlist or `--risks`. Otherwise reset to 0.
-- **Carbon is not adjusted for additionality** (global externality). Always split into embodied (construction) and operational (in-use). DESNZ Nov-2023 retired the traded / non-traded distinction; use a single consolidated series per scenario.
-- **Transfers are excluded** from social CBA. Tax receipts, welfare payments, grant receipts between government bodies are not net social benefits. METB sits **above** this rule: it is a real distortion on the funds raised, not a transfer.
+- **Carbon is not adjusted for additionality** (global externality). Always split into embodied (construction) and operational (in-use). DESNZ retired the traded / non-traded distinction in November 2023; use the single consolidated series per scenario (data tables October 2026, 2025 prices).
+- **Transfers are excluded** from social CBA. Tax receipts, welfare payments, grant receipts between government bodies are not net social benefits.
 - **Sunk costs are excluded.** Resources already committed that cannot be recovered are irrelevant to the forward-looking decision.
 - **Cash flow tags drive the financial case.** Only items tagged `Cash in` or `Cash out` on the longlist count for Financial NPV. Non-cash items are excluded entirely, no matter how large.
 - **Two discount rates.** The economic case uses the kinked STPR (uk-gb) or framework flat rate. The financial case uses the sponsor's cost of capital (flat, typically 4.5% for government, 8-12% for private). Do not conflate them.
-- **No separate health rate.** Since October 2026 HM Treasury applies one STPR to all proposals. The 1.5% `health` schedule exists only under `--vintage 2003`, for reproducing earlier appraisals, and even then applies only to QALY and WELLBY rows.
+- **No separate health rate.** Since October 2026 HM Treasury applies one STPR to all proposals and uprates future real health values by 2% a year instead (Green Book paragraph 8.58). The 1.5% `health` schedule exists only under `--vintage 2003`, for reproducing earlier appraisals, and even then applies only to QALY and WELLBY rows.
 - **Real-terms basis is shared.** All cash inputs must rebase to the same `--price-base` year before discounting. Mixing 2020 and 2024 prices without rebasing is a validation-gate failure.
 - **Do not double count.** If a longlist flagged construction employment + capex, or journey time savings + land value uplift, or gross earnings + tax receipts, those are already handled upstream by `/longlist`. Do not re-add them here.
 - **EANC for unequal lives.** Whenever options have different appraisal periods, present EANC alongside NPV. Without it, NPV comparison across options is misleading.
 - **Sensitivity in one paragraph.** Scenario, switching values, tornado, discount rate, EANC where relevant: all in one compact paragraph, not separate tables.
-- **Vintage stamping is non-negotiable.** Every output must include the greenbook version and the data_versions for STPR, deflator, OB, METB, carbon, VPF, QALY, WELLBY in the KEY NUMBERS block. If `BACKEND=skill`, mark the affected vintages as `n/a` and note the loss of reproducibility.
+- **Vintage stamping is non-negotiable.** Every output must include the greenbook version and the data_versions for STPR, deflator, OB, carbon, VPF, QALY, WELLBY in the KEY NUMBERS block. If `BACKEND=skill`, mark the affected vintages as `n/a` and note the loss of reproducibility.
 - **Em dashes**: never use em dashes. Use commas, colons, parentheses, or "and".
 
 ## Integration with other skills

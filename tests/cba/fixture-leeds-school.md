@@ -33,8 +33,8 @@
 |------|-------------|-------------|-----------|----------------|--------------|
 | Construction (capex) | New build, 3-year construction | H | cash_out | Total capex GBP 60m phased S-curve | Quantity surveyor benchmark |
 | Operating cost | Staff, utilities, maintenance | H | cash_out | GBP 6m/year from year 4 | Per-pupil benchmark |
-| Embodied carbon | Construction emissions | M | non_cash | 8,000 tCO2e over 3 years | DESNZ Nov-2023 central |
-| Operational carbon | Heating, electricity | L | non_cash | 200 tCO2e/year | DESNZ Nov-2023 central |
+| Embodied carbon | Construction emissions | M | non_cash | 8,000 tCO2e over 3 years | DESNZ central (October 2026 tables) |
+| Operational carbon | Heating, electricity | L | non_cash | 200 tCO2e/year | DESNZ central (October 2026 tables) |
 
 ## Excluded
 

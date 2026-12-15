@@ -383,7 +383,7 @@ Every numerical claim in the output must be followed by an inline citation in th
 
 When citing parameter values (carbon prices, QALY values, VTTS, optimism bias percentages, distributional weights), use values from `~/econstack-data/parameters/` rather than recall. The parameter database is the source of truth and is dated. If a parameter is not in the database, state that and use a built-in default with an explicit "fallback" annotation. Do not invent or interpolate parameter values from memory.
 
-Common gotchas: HMT Green Book STPR is 3.00% for years 1-30, declining to 2.50% (31-75) and 2.25% (76-125), with no discounting beyond year 125 (supplementary guidance on discounting, updated 28 October 2026; 3.5% before that); DESNZ shadow carbon price varies by year and is published annually; QALY GBP 70k is the Green Book wellbeing supplement value, not the NICE HTA threshold (GBP 20k to 30k). Cite which is which.
+Common gotchas: HMT Green Book STPR is 3.00% for years 1-30, declining to 2.50% (31-75) and 2.25% (76-125), with no discounting beyond year 125 (supplementary guidance on discounting, updated 28 October 2026; 3.5% before that); DESNZ shadow carbon price varies by year and is published annually; QALY GBP 70k (2020-21 prices) is the Green Book value (October 2026 edition, paragraph 8.57), not NICE's cost-effectiveness range (GBP 25k to 35k per QALY gained since NICE's March 2026 update; GBP 20k to 30k before). Cite which is which.
 
 ## Out of scope (unless explicitly requested)
 
@@ -409,7 +409,7 @@ This is a lookup the skill uses internally. Do not show it to the user. Pick the
 | Accidents avoided | Casualties avoided by severity | TAG A4.1 casualty unit costs | Non-cash |
 | Carbon (operational) | tCO2e by year | DESNZ shadow carbon price | Non-cash |
 | Carbon (embodied) | RICS Whole Life Carbon × capex | DESNZ shadow carbon price | Non-cash |
-| QALYs | Cohort × per-person QALY gain | GBP 70k/QALY (Green Book wellbeing supp.); cite NICE GBP 20-30k for HTA | Non-cash |
+| QALYs | Cohort × per-person QALY gain | GBP 70k/QALY in 2020-21 prices (Green Book paragraph 8.57), future values uprated 2% a year; cite NICE GBP 25-35k for HTA | Non-cash |
 | Avoided NHS admissions | Admissions avoided | NHS Reference Costs (HRG) | Cash in (NHS) or Non-cash (other sponsor) |
 | Wellbeing | WELLBYs gained | GBP 13k per WELLBY | Non-cash |
 | Earnings uplift | Cohort × wage premium × deadweight discount | DfE returns to qualifications | Non-cash |

@@ -2,8 +2,9 @@
 # econstack-test-cba: regression test for the /cost-benefit skill backend.
 #
 # Exercises the greenbook bridge with a stylised Leeds-school appraisal that
-# touches all the major code paths: OB lookup by category, OB mitigation,
-# METB, kinked STPR over a 60-year horizon, base-year rebasing.
+# touches the major code paths: OB lookup by category, OB mitigation,
+# kinked STPR over a 60-year horizon, base-year rebasing. No METB: the Green
+# Book sets none (the test checks the bridge leaves it off).
 #
 # Asserts:
 #   - bridge returns ok=true
@@ -55,11 +56,10 @@ SPEC=$(cat <<EOF
   "benefits": $BENEFITS_JSON,
   "ob": "non_standard_buildings",
   "ob_mitigation": 0,
-  "metb": true,
-  "metb_rate": 0.20,
+  "metb": false,
   "base_year": 2024,
   "schedule": "standard",
-  "vintage": "2022"
+  "vintage": "2026-10"
 }
 EOF
 )
@@ -79,6 +79,8 @@ for k in required:
         errs.append("missing_key: " + k)
 if "data_versions" in d and not d["data_versions"]:
     errs.append("data_versions_empty")
+if d.get("metb_applied") is not False:
+    errs.append("metb_applied_without_request")
 if errs:
     print("FAIL: " + " | ".join(errs))
     sys.exit(1)

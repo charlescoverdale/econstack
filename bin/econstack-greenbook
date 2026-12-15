@@ -116,22 +116,23 @@ if (action == "appraise") {
   costs <- spec$costs
   benefits <- spec$benefits
   if (is.null(costs) || is.null(benefits)) emit(list(ok = FALSE, error = "missing_costs_or_benefits"))
-  res <- tryCatch(
-    gb_appraise(
-      costs = as.numeric(costs),
-      benefits = as.numeric(benefits),
-      years = if (!is.null(spec$years)) as.integer(spec$years) else NULL,
-      schedule = spec$schedule %||% "standard",
-      ob = spec$ob,
-      ob_dimension = spec$ob_dimension %||% "capex",
-      ob_mitigation = as.numeric(spec$ob_mitigation %||% 0),
-      metb = isTRUE(spec$metb),
-      metb_rate = as.numeric(spec$metb_rate %||% 0.20),
-      base_year = if (!is.null(spec$base_year)) as.integer(spec$base_year) else NULL,
-      vintage = gb_vintage
-    ),
-    error = function(e) e$message
+  # The Green Book sets no marginal excess tax burden, so the bridge has no
+  # default rate: METB applies only when the caller sets `metb` and passes
+  # `metb_rate` (greenbook 0.3.0 aborts on `metb = TRUE` without a rate).
+  appraise_args <- list(
+    costs = as.numeric(costs),
+    benefits = as.numeric(benefits),
+    years = if (!is.null(spec$years)) as.integer(spec$years) else NULL,
+    schedule = spec$schedule %||% "standard",
+    ob = spec$ob,
+    ob_dimension = spec$ob_dimension %||% "capex",
+    ob_mitigation = as.numeric(spec$ob_mitigation %||% 0),
+    metb = isTRUE(spec$metb),
+    base_year = if (!is.null(spec$base_year)) as.integer(spec$base_year) else NULL,
+    vintage = gb_vintage
   )
+  if (!is.null(spec$metb_rate)) appraise_args$metb_rate <- as.numeric(spec$metb_rate)
+  res <- tryCatch(do.call(gb_appraise, appraise_args), error = function(e) e$message)
   if (is.character(res)) emit(list(ok = FALSE, error = "appraise_failed", message = res))
   emit(list(
     ok = TRUE,
@@ -162,7 +163,11 @@ if (action == "discount_factor") {
 if (action == "metb") {
   vals <- as.numeric(spec$values %||% spec$costs)
   if (length(vals) == 0L) emit(list(ok = FALSE, error = "missing_values"))
-  res <- tryCatch(gb_metb(vals, rate = as.numeric(spec$rate %||% 0.20)), error = function(e) e$message)
+  if (is.null(spec$rate)) {
+    emit(list(ok = FALSE, error = "missing_rate",
+              message = "The Green Book sets no marginal excess tax burden: pass `rate`, from the framework that sets it."))
+  }
+  res <- tryCatch(gb_metb(vals, rate = as.numeric(spec$rate)), error = function(e) e$message)
   if (is.character(res)) emit(list(ok = FALSE, error = "metb_failed", message = res))
   emit(list(ok = TRUE, values = unname(res)))
 }
@@ -225,13 +230,11 @@ if (action == "qaly") {
 }
 
 if (action == "vpf") {
-  res <- tryCatch(
-    gb_vpf(
-      year = as.integer(spec$year %||% 2024),
-      series = spec$series %||% "central"
-    ),
-    error = function(e) e$message
-  )
+  # No default year: greenbook returns the value in its own price base (2023
+  # for TAG v2.03) unless the caller asks for another.
+  vpf_args <- list(series = spec$series %||% "central")
+  if (!is.null(spec$year)) vpf_args$year <- as.integer(spec$year)
+  res <- tryCatch(do.call(gb_vpf, vpf_args), error = function(e) e$message)
   if (is.character(res)) emit(list(ok = FALSE, error = "vpf_failed", message = res))
   emit(list(ok = TRUE, value = unname(res), data_versions = dv()))
 }
