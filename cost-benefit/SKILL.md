@@ -153,7 +153,7 @@ GB_VERSION="$(echo '{"action":"version"}' | ~/.claude/skills/econstack/bin/econs
 GB_OK="$(echo "$GB_VERSION" | python3 -c 'import sys, json; d=json.loads(sys.stdin.read() or "{}"); print("yes" if d.get("ok") else "no")' 2>/dev/null || echo "no")"
 ```
 
-- If `GB_OK=yes`: set `BACKEND=greenbook`. Use the bridge for NPV / BCR / discount factors / OB / METB / VPF / QALY / WELLBY / EANC / carbon. Stash the `data_versions` array for the KEY NUMBERS block. **All numerical claims should match `gb_economic_case()` to within ±0.01.**
+- If `GB_OK=yes`: set `BACKEND=greenbook`. Use the bridge for NPV / BCR / discount factors / OB / VPF / QALY / WELLBY / EANC / carbon. Stash the `data_versions` array for the KEY NUMBERS block. **All numerical claims should match what the bridge returns to within ±0.01.**
 - If `GB_OK=no`: set `BACKEND=skill`. Compute internally using the formulas below. Add a footnote to the output: "Computed without greenbook backend; install with `install.packages('greenbook')` or set `GREENBOOK_DEV_PATH` for full reproducibility and vintage stamping."
 
 Do not narrate the backend choice to the user unless they ask. Continue with Step 1.
@@ -187,7 +187,7 @@ Do NOT ask perspective, referent group, distributional weights, sensitivity meth
 
 ### Step 2: Compute (silent)
 
-Run the computations internally. Do not narrate; show results in the output. **When `BACKEND=greenbook`, prefer the bridge over inline math** — call `econstack-greenbook` with action `appraise` (or specific action for sub-computations) and read NPV / BCR / OB-adjusted streams / METB / discount factors back from JSON.
+Run the computations internally. Do not narrate; show results in the output. **When `BACKEND=greenbook`, prefer the bridge over inline math** — call `econstack-greenbook` with action `appraise` (or specific action for sub-computations) and read NPV / BCR / OB-adjusted streams / discount factors back from JSON.
 
 #### 2.1 Real-terms rebasing (uk-gb only)
 
@@ -247,7 +247,7 @@ No edition of the Green Book sets a marginal excess tax burden. The 2026 edition
 
 The one exception is a private finance model option: the Green Book then adds a sensitivity that discounts the costs of each shortlisted option at the gilt rate (Annex A, paragraphs A.17 and A.18). That is a separate discounting test, not an uplift.
 
-Apply a METB only if the user explicitly asks for one and supplies the rate and the framework that sets it. Greenbook: `gb_metb(rate = <rate>)` (no default rate since greenbook 0.3.0). Bridge action: `metb`. Show it as a dedicated row in Table 2 (Costs) and say which framework set the rate.
+Apply a METB only if the user explicitly asks for one and supplies the rate and the framework that sets it. Multiply the costs by `1 + rate` before calling the bridge: greenbook has no function for it. Show it as a dedicated row in Table 2 (Costs) and say which framework set the rate.
 
 #### 2.6 Wellbeing valuation (WELLBY / QALY / VPF)
 
@@ -321,10 +321,10 @@ VfM category (uk-gb only):
 
 #### 2.12 Distributional weighting (`--distributional`)
 
-When set, weight cashflows by stakeholder income relative to median equivalised income, eta = 1.25 (Green Book, October 2026; 1.3 before). Bridge action: `dist_weighted_npv`. Add Table 8 (Distributionally weighted NPV by stakeholder group) to the output.
+When set, weight each group's own gains and losses by its income relative to national median equivalised income, eta = 1.25 (Green Book, October 2026, paragraphs 7.9 to 7.13; 1.3 before). Do not weight costs that others pay, such as public spending: pass them as `other_costs`, and they are taken off unweighted. `reference` is the national median, in the same units as the incomes. Bridge action: `dist_weighted_npv`, once per group. It returns the weighted and the unweighted NPV: show both. Add Table 8 (Distributionally weighted NPV by stakeholder group) to the output.
 
 ```
-echo '{"action":"dist_weighted_npv","cashflow":[...],"recipient_income":[...],"eta":1.25}' | bridge
+echo '{"action":"dist_weighted_npv","gains":[...],"recipient_income":[...],"reference":<national median>,"other_costs":[...]}' | bridge
 ```
 
 #### 2.13 Cost-effectiveness fallback (`--cea`)
@@ -754,6 +754,6 @@ If `--no-audit` was set, omit the `Audit:` field from the headline. If `BACKEND=
 
 ## Backend dependencies
 
-- **greenbook R package** (recommended): `install.packages("greenbook")` (CRAN) or set `GREENBOOK_DEV_PATH` to a local clone of <https://github.com/charlescoverdale/greenbook>. Provides STPR, GDP deflator, OB lookups, METB, carbon, VPF, QALY, WELLBY with bundled vintage metadata.
+- **greenbook R package** (recommended): `install.packages("greenbook")` (CRAN) or set `GREENBOOK_DEV_PATH` to a local clone of <https://github.com/charlescoverdale/greenbook>. Provides STPR, GDP deflator, OB lookups, distributional weights, carbon, VPF, QALY, WELLBY with bundled vintage metadata.
 - **bridge script**: `~/.claude/skills/econstack/bin/econstack-greenbook` — JSON in/out wrapper around greenbook. Returns `{"ok": false, "error": "greenbook_not_installed"}` cleanly when greenbook is unavailable; the skill falls back to `BACKEND=skill` (LLM computes the math, with reduced reproducibility).
 - **jsonlite** R package required by the bridge. Already a near-universal dep on any modern R install.

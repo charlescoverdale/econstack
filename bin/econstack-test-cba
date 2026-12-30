@@ -3,13 +3,16 @@
 #
 # Exercises the greenbook bridge with a stylised Leeds-school appraisal that
 # touches the major code paths: OB lookup by category, OB mitigation,
-# kinked STPR over a 60-year horizon, base-year rebasing. No METB: the Green
-# Book sets none (the test checks the bridge leaves it off).
+# kinked STPR over a 60-year horizon, base-year rebasing. Then checks that the
+# bridge refuses a marginal excess tax burden, which the Green Book does not
+# set, and that distributional weights are right.
 #
 # Asserts:
 #   - bridge returns ok=true
 #   - all expected keys are present in the JSON
 #   - data_versions is non-empty (vintage stamping works)
+#   - a tax burden is refused, not dropped in silence
+#   - weighted and unweighted NPV match figures worked out by hand
 #
 # Exit 0 on pass, non-zero on fail. Suitable for CI.
 
@@ -56,7 +59,6 @@ SPEC=$(cat <<EOF
   "benefits": $BENEFITS_JSON,
   "ob": "non_standard_buildings",
   "ob_mitigation": 0,
-  "metb": false,
   "base_year": 2024,
   "schedule": "standard",
   "vintage": "2026-10"
@@ -65,12 +67,15 @@ EOF
 )
 
 OUT="$(echo "$SPEC" | "$BRIDGE")"
+METB_OUT="$(echo '{"action":"appraise","costs":[100],"benefits":[150],"metb":true,"metb_rate":0.2}' | "$BRIDGE")"
+# Taxpayers pay 100, and people on 15,000 gain 22 a year for four years
+DIST_OUT="$(echo '{"action":"dist_weighted_npv","gains":[0,22,22,22,22],"recipient_income":15000,"reference":35000,"other_costs":100}' | "$BRIDGE")"
 
 # Parse out via python (avoids jq dependency)
 RESULT=$(python3 - <<PY
 import json, sys
 d = json.loads('''$OUT''')
-required = ["npv", "bcr", "pv_costs", "pv_benefits", "optimism_bias", "metb_applied", "data_versions"]
+required = ["npv", "bcr", "pv_costs", "pv_benefits", "optimism_bias", "data_versions"]
 errs = []
 if not d.get("ok"):
     errs.append("not_ok: " + str(d.get("error")))
@@ -79,13 +84,20 @@ for k in required:
         errs.append("missing_key: " + k)
 if "data_versions" in d and not d["data_versions"]:
     errs.append("data_versions_empty")
-if d.get("metb_applied") is not False:
-    errs.append("metb_applied_without_request")
+m = json.loads('''$METB_OUT''')
+if m.get("ok") or m.get("error") != "metb_not_supported":
+    errs.append("metb_not_refused")
+w = json.loads('''$DIST_OUT''')
+pv = sum(22 / 1.03 ** t for t in range(1, 5))
+if not w.get("ok"):
+    errs.append("dist_not_ok: " + str(w.get("message", w.get("error"))))
+elif abs(w["npv_weighted"] - ((35 / 15) ** 1.25 * pv - 100)) > 1e-4 or abs(w["npv_unweighted"] - (pv - 100)) > 1e-4:
+    errs.append("dist_wrong_value")
 if errs:
     print("FAIL: " + " | ".join(errs))
     sys.exit(1)
-print("PASS: NPV={:.2f}, BCR={:.3f}, OB={:.3f}, METB={}".format(
-    d["npv"], d["bcr"], d["optimism_bias"], d["metb_applied"]
+print("PASS: NPV={:.2f}, BCR={:.3f}, OB={:.3f}, weighted NPV={:.1f}".format(
+    d["npv"], d["bcr"], d["optimism_bias"], w["npv_weighted"]
 ))
 PY
 )

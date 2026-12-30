@@ -116,9 +116,12 @@ if (action == "appraise") {
   costs <- spec$costs
   benefits <- spec$benefits
   if (is.null(costs) || is.null(benefits)) emit(list(ok = FALSE, error = "missing_costs_or_benefits"))
-  # The Green Book sets no marginal excess tax burden, so the bridge has no
-  # default rate: METB applies only when the caller sets `metb` and passes
-  # `metb_rate` (greenbook 0.3.0 aborts on `metb = TRUE` without a rate).
+  # The Green Book sets no marginal excess tax burden, and greenbook no longer
+  # has one. Refuse a request for it, so that it is not dropped in silence.
+  if (isTRUE(spec$metb) || !is.null(spec$metb_rate)) {
+    emit(list(ok = FALSE, error = "metb_not_supported",
+              message = "Multiply the costs by 1 + rate before calling, and say which framework sets the rate."))
+  }
   appraise_args <- list(
     costs = as.numeric(costs),
     benefits = as.numeric(benefits),
@@ -127,11 +130,9 @@ if (action == "appraise") {
     ob = spec$ob,
     ob_dimension = spec$ob_dimension %||% "capex",
     ob_mitigation = as.numeric(spec$ob_mitigation %||% 0),
-    metb = isTRUE(spec$metb),
     base_year = if (!is.null(spec$base_year)) as.integer(spec$base_year) else NULL,
     vintage = gb_vintage
   )
-  if (!is.null(spec$metb_rate)) appraise_args$metb_rate <- as.numeric(spec$metb_rate)
   res <- tryCatch(do.call(gb_appraise, appraise_args), error = function(e) e$message)
   if (is.character(res)) emit(list(ok = FALSE, error = "appraise_failed", message = res))
   emit(list(
@@ -141,7 +142,6 @@ if (action == "appraise") {
     pv_costs = unname(res$pv_costs),
     pv_benefits = unname(res$pv_benefits),
     optimism_bias = unname(res$optimism_bias),
-    metb_applied = unname(res$metb_applied),
     stpr_vintage = gb_vintage,
     costs_adjusted = unname(res$costs),
     benefits_adjusted = unname(res$benefits),
@@ -158,18 +158,6 @@ if (action == "discount_factor") {
   )
   if (is.character(res)) emit(list(ok = FALSE, error = "df_failed", message = res))
   emit(list(ok = TRUE, years = years, factors = unname(res)))
-}
-
-if (action == "metb") {
-  vals <- as.numeric(spec$values %||% spec$costs)
-  if (length(vals) == 0L) emit(list(ok = FALSE, error = "missing_values"))
-  if (is.null(spec$rate)) {
-    emit(list(ok = FALSE, error = "missing_rate",
-              message = "The Green Book sets no marginal excess tax burden: pass `rate`, from the framework that sets it."))
-  }
-  res <- tryCatch(gb_metb(vals, rate = as.numeric(spec$rate)), error = function(e) e$message)
-  if (is.character(res)) emit(list(ok = FALSE, error = "metb_failed", message = res))
-  emit(list(ok = TRUE, values = unname(res)))
 }
 
 if (action == "carbon_npv") {
@@ -240,23 +228,36 @@ if (action == "vpf") {
 }
 
 if (action == "dist_weighted_npv") {
-  res <- tryCatch(
-    gb_dist_weighted_npv(
-      cashflow = as.numeric(spec$cashflow),
-      recipient_income = as.numeric(spec$recipient_income),
-      # 1.25 since the October 2026 Green Book update (1.3 before).
-      eta = as.numeric(spec$eta %||% 1.25),
-      reference = spec$reference %||% "median"
-    ),
-    error = function(e) e$message
-  )
+  # Green Book (October 2026), paragraphs 7.9 to 7.13: weight each group's own
+  # gains and losses, and not the costs that other people pay.
+  gains <- as.numeric(spec$gains)
+  income <- as.numeric(spec$recipient_income)
+  other_costs <- as.numeric(spec$other_costs %||% 0)
+  if (length(gains) == 0L) {
+    emit(list(ok = FALSE, error = "missing_gains",
+              message = "Pass `gains`: the group's own gain or loss in each year. Put costs that others pay in `other_costs`."))
+  }
+  if (!is.numeric(spec$reference) || length(spec$reference) != 1L) {
+    emit(list(ok = FALSE, error = "missing_reference",
+              message = "Pass `reference`: national median equivalised income, a number in the units of `recipient_income`."))
+  }
+  if (!length(income) %in% c(1L, length(gains)) || !length(other_costs) %in% c(1L, length(gains))) {
+    emit(list(ok = FALSE, error = "dist_inputs_mismatch"))
+  }
+  # 1.25 since the October 2026 Green Book update (1.3 before).
+  eta <- as.numeric(spec$eta %||% 1.25)
+  pv <- function(x) {
+    do.call(gb_npv, c(list(x, schedule = spec$schedule %||% "standard"), vintage_arg))$npv
+  }
+  res <- tryCatch({
+    weights <- gb_dist_weight(income, eta = eta, reference = spec$reference)
+    # One figure for the costs is a cost in year 0
+    cost <- if (length(other_costs) == 1L) other_costs else pv(other_costs)
+    list(weighted = pv(gains * weights) - cost, plain = pv(gains) - cost, weights = weights)
+  }, error = function(e) e$message)
   if (is.character(res)) emit(list(ok = FALSE, error = "dist_failed", message = res))
-  # gb_dist_weighted_npv() returns a gb_appraisal: `npv` is the weighted
-  # NPV and `unweighted_npv` the plain one. There is no `npv_weighted`
-  # field, so reading it returned the whole object.
-  emit(list(ok = TRUE, npv_weighted = unname(res$npv),
-            npv_unweighted = unname(res$unweighted_npv),
-            eta = unname(res$eta)))
+  emit(list(ok = TRUE, npv_weighted = res$weighted, npv_unweighted = res$plain,
+            weights = res$weights, eta = eta))
 }
 
 if (action == "validate") {

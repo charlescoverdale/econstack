@@ -8,19 +8,16 @@
   "horizon": 60,
   "ob_category": "non_standard_buildings",
   "ob_mitigation": 0,
-  "metb": false,
   "schedule": "standard",
   "tolerance": 0.01,
   "expected_npv_sign": "positive_or_negative_either_acceptable",
-  "expected_metb_applied": false,
   "expected_keys_present": [
     "npv",
     "bcr",
     "pv_costs",
     "pv_benefits",
     "optimism_bias",
-    "metb_applied",
     "data_versions"
   ],
-  "notes": "This fixture exercises the bridge end-to-end with greenbook 0.3.0 and the October 2026 discount schedule. The exact NPV depends on capex S-curve weights and benefit ramp logic; the regression test asserts the keys are present and the numerical computation runs without error, not a specific NPV value. No marginal excess tax burden is applied: the Green Book sets none. Sign is left open: with optimism bias applied, this stylised stream may net positive or negative depending on benefit assumptions."
+  "notes": "This fixture exercises the bridge end-to-end with greenbook 0.3.0 or later and the October 2026 discount schedule. The exact NPV depends on capex S-curve weights and benefit ramp logic; the regression test asserts the keys are present and the numerical computation runs without error, not a specific NPV value. The test also checks that the bridge refuses a marginal excess tax burden, which the Green Book does not set, and that distributional weights match figures worked out by hand. Sign is left open: with optimism bias applied, this stylised stream may net positive or negative depending on benefit assumptions."
 }
