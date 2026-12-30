@@ -3,7 +3,8 @@
 #
 # Exercises the greenbook bridge with a stylised Leeds-school appraisal that
 # touches the major code paths: OB lookup by category, OB mitigation,
-# kinked STPR over a 60-year horizon, base-year rebasing. Then checks that the
+# kinked STPR over a 60-year horizon, base-year rebasing. Then checks the
+# optimism bias cases worked out by hand in tests/cba/expected.json, that the
 # bridge refuses a marginal excess tax burden, which the Green Book does not
 # set, and that distributional weights are right.
 #
@@ -11,8 +12,15 @@
 #   - bridge returns ok=true
 #   - all expected keys are present in the JSON
 #   - data_versions is non-empty (vintage stamping works)
+#   - optimism bias raises capital costs and leaves running costs alone
+#   - NPV, BCR and costs match the figures worked out by hand
+#   - the output says so when the bias was applied to all costs
 #   - a tax burden is refused, not dropped in silence
 #   - weighted and unweighted NPV match figures worked out by hand
+#
+# The figures are the same for every version of greenbook. To test one version,
+# install it in a library of its own:
+#   R_LIBS=/path/to/library bin/econstack-test-cba
 #
 # Exit 0 on pass, non-zero on fail. Suitable for CI.
 
@@ -34,74 +42,98 @@ if [ ! -f "$EXPECTED" ]; then
   exit 2
 fi
 
-# Build a stylised cashflow representative of Leeds-school fixture:
-#   capex: 60m total, 3-year S-curve [0.20, 0.50, 0.30] -> [12, 30, 18]
-#   opex: 6m/year from year 3 onward (year 0-2 = 0)
-#   benefits: ramp 0/0/0/2/4/6, then 6m/year flat from year 6 to year 60
-#
-# Cost stream length = 60 years
-COSTS_JSON='[12, 30, 18]'
-for i in $(seq 0 56); do
-  COSTS_JSON="${COSTS_JSON%]}, 6]"
-done
+python3 - "$BRIDGE" "$EXPECTED" <<'PY'
+import json
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
 
-# Benefits: ramp [0, 0, 0, 2, 4, 6], then 6 for years 6-60
-BENEFITS_JSON='[0, 0, 0, 2, 4, 6]'
-for i in $(seq 0 53); do
-  BENEFITS_JSON="${BENEFITS_JSON%]}, 6]"
-done
-
-# Build full spec
-SPEC=$(cat <<EOF
-{
-  "action": "appraise",
-  "costs": $COSTS_JSON,
-  "benefits": $BENEFITS_JSON,
-  "ob": "non_standard_buildings",
-  "ob_mitigation": 0,
-  "base_year": 2024,
-  "schedule": "standard",
-  "vintage": "2026-10"
-}
-EOF
-)
-
-OUT="$(echo "$SPEC" | "$BRIDGE")"
-METB_OUT="$(echo '{"action":"appraise","costs":[100],"benefits":[150],"metb":true,"metb_rate":0.2}' | "$BRIDGE")"
-# Taxpayers pay 100, and people on 15,000 gain 22 a year for four years
-DIST_OUT="$(echo '{"action":"dist_weighted_npv","gains":[0,22,22,22,22],"recipient_income":15000,"reference":35000,"other_costs":100}' | "$BRIDGE")"
-
-# Parse out via python (avoids jq dependency)
-RESULT=$(python3 - <<PY
-import json, sys
-d = json.loads('''$OUT''')
-required = ["npv", "bcr", "pv_costs", "pv_benefits", "optimism_bias", "data_versions"]
+bridge, expected_path = sys.argv[1:]
+with open(expected_path) as f:
+    expected = json.load(f)
 errs = []
-if not d.get("ok"):
-    errs.append("not_ok: " + str(d.get("error")))
-for k in required:
-    if k not in d:
+
+
+def call(spec):
+    run = subprocess.run([bridge], input=json.dumps(spec), capture_output=True, text=True)
+    try:
+        return json.loads(run.stdout)
+    except ValueError:
+        sys.exit("FAIL: the bridge did not return JSON: " + (run.stdout + run.stderr).strip()[-500:])
+
+
+def same(got, want):
+    if isinstance(want, list):
+        return isinstance(got, list) and len(got) == len(want) and all(map(same, got, want))
+    if isinstance(want, (int, float)) and not isinstance(want, bool):
+        return isinstance(got, (int, float)) and abs(got - want) < 1e-5
+    return got == want
+
+
+cases = expected["optimism_bias_cases"]
+specs = [{"action": "version"}]
+# A stylised cashflow for the Leeds school over 60 years:
+#   capital: 60m in all, 3-year S-curve [0.20, 0.50, 0.30] -> [12, 30, 18]
+#   running costs: 6m a year from year 3
+#   benefits: ramp 0/0/0/2/4/6, then 6m a year
+specs.append({
+    "action": "appraise",
+    "costs": [12, 30, 18] + [0] * 57,
+    "other_costs": [0] * 3 + [6] * 57,
+    "benefits": [0, 0, 0, 2, 4] + [6] * 55,
+    "ob": expected["ob_category"],
+    "ob_mitigation": expected["ob_mitigation"],
+    "base_year": expected["price_base_year"],
+    "schedule": expected["schedule"],
+    "vintage": "2026-10",
+})
+# The validation gate takes the same two streams: a good case, then a bad one
+specs += [{"action": "validate", "appraisal": cases[i]["input"]} for i in (0, -1)]
+specs.append({"action": "appraise", "costs": [100], "benefits": [150], "metb": True, "metb_rate": 0.2})
+# Taxpayers pay 100, and people on 15,000 gain 22 a year for four years
+specs.append({"action": "dist_weighted_npv", "gains": [0, 22, 22, 22, 22], "recipient_income": 15000,
+              "reference": 35000, "other_costs": 100})
+specs += [{"action": "appraise", **case["input"]} for case in cases]
+
+# Each call starts R, so make a few at a time
+with ThreadPoolExecutor(4) as pool:
+    version, leeds, valid, invalid, m, w, *case_outs = pool.map(call, specs)
+
+if not version.get("ok"):
+    sys.exit("FAIL: " + str(version.get("error")))
+if not leeds.get("ok"):
+    sys.exit("FAIL: leeds not_ok: " + str(leeds.get("message", leeds.get("error"))))
+for k in expected["expected_keys_present"]:
+    if k not in leeds:
         errs.append("missing_key: " + k)
-if "data_versions" in d and not d["data_versions"]:
+if not leeds.get("data_versions"):
     errs.append("data_versions_empty")
-m = json.loads('''$METB_OUT''')
+if not same(leeds["costs_adjusted"], [18.12, 45.3, 27.18] + [6] * 57):
+    errs.append("leeds_costs_wrong: " + str(leeds["costs_adjusted"][:5]))
+
+for case, out in zip(cases, case_outs):
+    for k, want in {"ok": True, **case["expected"]}.items():
+        if k not in out or not same(out[k], want):
+            errs.append("{}: {} is {}, not {}".format(case["name"], k, out.get(k), want))
+
+if not valid.get("ok") or not valid["validation"]["pass"] or valid["validation"]["warnings"]:
+    errs.append("validate_two_streams: " + str(valid))
+if invalid.get("error") != "build_appraisal_failed":
+    errs.append("validate_let_bad_lengths_through")
+
 if m.get("ok") or m.get("error") != "metb_not_supported":
     errs.append("metb_not_refused")
-w = json.loads('''$DIST_OUT''')
+
 pv = sum(22 / 1.03 ** t for t in range(1, 5))
 if not w.get("ok"):
     errs.append("dist_not_ok: " + str(w.get("message", w.get("error"))))
-elif abs(w["npv_weighted"] - ((35 / 15) ** 1.25 * pv - 100)) > 1e-4 or abs(w["npv_unweighted"] - (pv - 100)) > 1e-4:
+elif not same([w["npv_weighted"], w["npv_unweighted"]], [(35 / 15) ** 1.25 * pv - 100, pv - 100]):
     errs.append("dist_wrong_value")
+
 if errs:
-    print("FAIL: " + " | ".join(errs))
-    sys.exit(1)
-print("PASS: NPV={:.2f}, BCR={:.3f}, OB={:.3f}, weighted NPV={:.1f}".format(
-    d["npv"], d["bcr"], d["optimism_bias"], w["npv_weighted"]
+    sys.exit("FAIL (greenbook {}):\n  ".format(version["greenbook_version"]) + "\n  ".join(errs))
+print("PASS: greenbook {}, {} optimism bias cases, Leeds NPV={:.2f}, BCR={:.3f}, OB={:.3f}, weighted NPV={:.1f}".format(
+    version["greenbook_version"], len(cases),
+    leeds["npv"], leeds["bcr"], leeds["optimism_bias"], w["npv_weighted"]
 ))
 PY
-)
-
-EXIT=$?
-echo "$RESULT"
-exit $EXIT

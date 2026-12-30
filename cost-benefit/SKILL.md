@@ -237,7 +237,20 @@ ob_effective = ob_raw * (1 - mitigation)
 adjusted_capex = capex * (1 + ob_effective)
 ```
 
-Default mitigation = 0. Set `--ob-mitigation 0.3` to `0.5` once an active risk register is in place. The upper bounds are the average optimism bias found at outline business case stage, so earlier stages may need more (guidance paragraph 3.3); the lower bounds are the level to aim for by contract award with effective risk management (paragraph 3.23). Capital expenditure upper / lower bounds: standard buildings 24% / 2%, non-standard buildings 51% / 4%, standard civil engineering 44% / 3%, non-standard civil engineering 66% / 6%, equipment and development 200% / 10%. **No optimism bias on opex**, except outsourcing projects, whose 41% / 0% bounds are measured on operating expenditure (greenbook: `dimension = "opex"`; the table gives outsourcing no capex or duration figure).
+**Send the bridge two cost streams.** `ob` raises every value in `costs` and nothing in `other_costs`:
+
+- `costs`: capital expenditure only, including later renewals, in the years it falls.
+- `other_costs`: every other cost, such as running costs, maintenance and carbon.
+
+Both need one value for each year, as `benefits` does. Send `"other_costs": 0` only when every cost is capital. Never add the two together before the call.
+
+```
+echo '{"action":"appraise","costs":[100,50,0],"other_costs":[0,10,10],"benefits":[0,130,130],"ob":"non_standard_buildings","ob_mitigation":0,"base_year":2026}' | bridge
+```
+
+The bridge returns `costs_adjusted` (capital after optimism bias, plus the other costs), `optimism_bias_unmitigated` (the raw figure, for `optimism_bias_pct` and Table 2) and `optimism_bias` (after mitigation). `ob_applied_to` must be `costs`. If it is `all costs`, running costs were raised too: split the streams and call again. If the costs cannot be split, report `ob_note` next to the NPV.
+
+Default mitigation = 0. Set `--ob-mitigation 0.3` to `0.5` once an active risk register is in place. The upper bounds are the average optimism bias found at outline business case stage, so earlier stages may need more (guidance paragraph 3.3); the lower bounds are the level to aim for by contract award with effective risk management (paragraph 3.23). Capital expenditure upper / lower bounds: standard buildings 24% / 2%, non-standard buildings 51% / 4%, standard civil engineering 44% / 3%, non-standard civil engineering 66% / 6%, equipment and development 200% / 10%. **No optimism bias on opex**, except outsourcing projects, whose 41% / 0% bounds are measured on operating expenditure (bridge: `"ob":"outsourcing","ob_dimension":"opex"`, with the outsourced operating costs in `costs` and all others in `other_costs`; the table gives outsourcing no capex or duration figure).
 
 For `eu-brg`, `wb`, `adb`: skip OB; rely on scenario sensitivity. For `au-vic`: use Vic DTF ILG P50/P90 in place of OB.
 
@@ -247,7 +260,7 @@ No edition of the Green Book sets a marginal excess tax burden. The 2026 edition
 
 The one exception is a private finance model option: the Green Book then adds a sensitivity that discounts the costs of each shortlisted option at the gilt rate (Annex A, paragraphs A.17 and A.18). That is a separate discounting test, not an uplift.
 
-Apply a METB only if the user explicitly asks for one and supplies the rate and the framework that sets it. Multiply the costs by `1 + rate` before calling the bridge: greenbook has no function for it. Show it as a dedicated row in Table 2 (Costs) and say which framework set the rate.
+Apply a METB only if the user explicitly asks for one and supplies the rate and the framework that sets it. Multiply `costs` and `other_costs` by `1 + rate` before calling the bridge: greenbook has no function for it. Show it as a dedicated row in Table 2 (Costs) and say which framework set the rate.
 
 #### 2.6 Wellbeing valuation (WELLBY / QALY / VPF)
 
@@ -306,6 +319,7 @@ adjusted_benefit = gross_benefit * (1 - deadweight) * (1 - displacement) * (1 - 
 #### 2.11 Present values and economic-case metrics
 
 ```
+adjusted_cost(t) = capital_cost(t) * (1 + ob_effective) + other_cost(t)
 PV_costs    = sum over t of [adjusted_cost(t)    * df(t)]
 PV_benefits = sum over t of [adjusted_benefit(t) * df(t)]
 Economic_NPV = PV_benefits - PV_costs
@@ -436,12 +450,12 @@ Skip for wb and adb (distributional analysis by income decile replaces referent 
 
 Before writing anything to disk, run the validation gate. The goal is to catch the well-known broken-CBA patterns that `gb_validate()` and `/econ-audit` check for, but **at the source** so a malformed appraisal never produces a file.
 
-When `BACKEND=greenbook`: pass the appraisal spec through bridge action `validate`.
+When `BACKEND=greenbook`: pass the spec of the `appraise` call, both cost streams included, through bridge action `validate`.
 
 In all backends, enforce these checks:
 
 1. **Counterfactual present**: Do Nothing option must exist with a non-empty description.
-2. **Optimism bias applied to capex** when framework is `uk-gb` and project is investment-type.
+2. **Optimism bias applied to capex, and to nothing else,** when framework is `uk-gb` and project is investment-type (outsourcing is the exception: see 2.4). With greenbook, `ob_applied_to` must be `costs`.
 3. **No METB under uk-gb** unless the user explicitly asked for one and named the framework that sets the rate. A METB added by default is a validation failure.
 4. **No transfers in benefits**: tax receipts, welfare payments, intra-government grants, pure VAT recovery flagged and removed.
 5. **No double counts**: construction employment + capex; journey time savings + land value uplift; gross earnings + tax receipts; PV of carbon savings + carbon credits sold.
@@ -633,7 +647,7 @@ That is the full default deliverable.
 
 ### Step 7.5: Sidecar JSON
 
-Alongside the markdown, write a structured `cba-[slug]-[YYYY-MM-DD].json` file containing the full appraisal object: every input (costs, benefits, years, framework, sponsor, schedule, base year), every parameter (OB, OB mitigation, METB, additionality, distributional eta, carbon scenario), every output (NPV, BCR, EANC, PV, optimism_bias_pct, METB applied, costs_adjusted, benefits_adjusted), and the full `data_versions` array from the bridge. Schema version `1`.
+Alongside the markdown, write a structured `cba-[slug]-[YYYY-MM-DD].json` file containing the full appraisal object: every input (costs, other_costs, benefits, years, framework, sponsor, schedule, base year), every parameter (OB, OB mitigation, METB, additionality, distributional eta, carbon scenario), every output (NPV, BCR, EANC, PV, optimism_bias_pct, ob_applied_to, METB applied, costs_adjusted, benefits_adjusted), and the full `data_versions` array from the bridge. Schema version `1`.
 
 The JSON is the structured handoff that `/business-case` (when revived) will consume as the Economic Case of the Five Case Model.
 

@@ -17,7 +17,151 @@
     "pv_costs",
     "pv_benefits",
     "optimism_bias",
+    "optimism_bias_unmitigated",
+    "ob_applied_to",
+    "ob_note",
     "data_versions"
   ],
-  "notes": "This fixture exercises the bridge end-to-end with greenbook 0.3.0 or later and the October 2026 discount schedule. The exact NPV depends on capex S-curve weights and benefit ramp logic; the regression test asserts the keys are present and the numerical computation runs without error, not a specific NPV value. The test also checks that the bridge refuses a marginal excess tax burden, which the Green Book does not set, and that distributional weights match figures worked out by hand. Sign is left open: with optimism bias applied, this stylised stream may net positive or negative depending on benefit assumptions."
+  "notes": "The Leeds school case runs the bridge end to end with the October 2026 discount schedule. Its NPV is not fixed here: the test checks that the keys are present, that capital costs carry the optimism bias and that running costs do not. The cases in `optimism_bias_cases` have figures worked out by hand, which must hold with every version of greenbook. The test also checks that the bridge refuses a marginal excess tax burden, which the Green Book does not set, and that distributional weights match figures worked out by hand.",
+  "optimism_bias_cases": [
+    {
+      "name": "capital and running costs",
+      "working": [
+        "Discount factors at 3%: 1, 1/1.03 = 0.970874, 1/1.03^2 = 0.942596.",
+        "Bias of 51% (Table 1, non-standard buildings, upper) on capital only: 100 x 1.51 = 151 and 50 x 1.51 = 75.5.",
+        "Running costs stay at 10 a year, so total costs are 151, 85.5 and 10.",
+        "PV costs = 151 + 85.5 x 0.970874 + 10 x 0.942596 = 151 + 83.009709 + 9.425959 = 243.435668.",
+        "PV benefits = 130 x (0.970874 + 0.942596) = 248.751060.",
+        "NPV = 5.315393. BCR = 1.021835."
+      ],
+      "input": {
+        "costs": [100, 50, 0],
+        "other_costs": [0, 10, 10],
+        "benefits": [0, 130, 130],
+        "ob": "non_standard_buildings",
+        "base_year": 2026
+      },
+      "expected": {
+        "npv": 5.315393,
+        "bcr": 1.021835,
+        "pv_costs": 243.435668,
+        "pv_benefits": 248.75106,
+        "costs_adjusted": [151, 85.5, 10],
+        "optimism_bias": 0.51,
+        "optimism_bias_unmitigated": 0.51,
+        "ob_applied_to": "costs",
+        "ob_note": null
+      }
+    },
+    {
+      "name": "half of the bias mitigated",
+      "working": [
+        "Bias of 51% x (1 - 0.5) = 25.5% on capital only: 125.5 and 62.75.",
+        "Total costs are 125.5, 72.75 and 10.",
+        "PV costs = 125.5 + 70.631068 + 9.425959 = 205.557027. NPV = 43.194033. BCR = 1.210132."
+      ],
+      "input": {
+        "costs": [100, 50, 0],
+        "other_costs": [0, 10, 10],
+        "benefits": [0, 130, 130],
+        "ob": "non_standard_buildings",
+        "base_year": 2026,
+        "ob_mitigation": 0.5
+      },
+      "expected": {
+        "npv": 43.194033,
+        "bcr": 1.210132,
+        "pv_costs": 205.557027,
+        "costs_adjusted": [125.5, 72.75, 10],
+        "optimism_bias": 0.255,
+        "optimism_bias_unmitigated": 0.51,
+        "ob_applied_to": "costs",
+        "ob_note": null
+      }
+    },
+    {
+      "name": "the same costs in one stream, so the bias reaches them all",
+      "working": [
+        "Costs of 100, 60 and 10 are all raised by 51%: 151, 90.6 and 15.1.",
+        "PV costs = 151 + 87.961165 + 14.233198 = 253.194363. NPV = -4.443303. BCR = 0.982451.",
+        "The sign of the NPV is the opposite of the first case, and the bridge has to say what it did."
+      ],
+      "input": {
+        "costs": [100, 60, 10],
+        "benefits": [0, 130, 130],
+        "ob": "non_standard_buildings",
+        "base_year": 2026
+      },
+      "expected": {
+        "npv": -4.443303,
+        "bcr": 0.982451,
+        "pv_costs": 253.194363,
+        "costs_adjusted": [151, 90.6, 15.1],
+        "optimism_bias": 0.51,
+        "ob_applied_to": "all costs",
+        "ob_note": "The optimism bias was applied to all costs, because `other_costs` was not given. HM Treasury's percentages are for capital costs only: put the rest in `other_costs`, or send 0 if there are none."
+      }
+    },
+    {
+      "name": "no other costs, said with a 0",
+      "working": [
+        "Costs of 100, 60 and 10 are all capital, so all are raised, and there is nothing to warn about."
+      ],
+      "input": {
+        "costs": [100, 60, 10],
+        "other_costs": 0,
+        "benefits": [0, 130, 130],
+        "ob": "non_standard_buildings",
+        "base_year": 2026
+      },
+      "expected": {
+        "npv": -4.443303,
+        "bcr": 0.982451,
+        "costs_adjusted": [151, 90.6, 15.1],
+        "ob_applied_to": "costs",
+        "ob_note": null
+      }
+    },
+    {
+      "name": "a mitigation with no bias to mitigate",
+      "working": [
+        "Nothing is raised: total costs are 100, 60 and 10.",
+        "PV costs = 100 + 58.252427 + 9.425959 = 167.678386. NPV = 81.072674. BCR = 1.483501."
+      ],
+      "input": {
+        "costs": [100, 50, 0],
+        "other_costs": [0, 10, 10],
+        "benefits": [0, 130, 130],
+        "base_year": 2026,
+        "ob_mitigation": 0.5
+      },
+      "expected": {
+        "npv": 81.072674,
+        "bcr": 1.483501,
+        "pv_costs": 167.678386,
+        "costs_adjusted": [100, 60, 10],
+        "optimism_bias": null,
+        "ob_applied_to": null,
+        "ob_note": null
+      }
+    },
+    {
+      "name": "streams of different lengths",
+      "working": [
+        "Refused. R would otherwise repeat the shorter stream."
+      ],
+      "input": {
+        "costs": [100, 50, 0, 0],
+        "other_costs": [10, 10],
+        "benefits": [0, 130, 130, 0],
+        "ob": "non_standard_buildings",
+        "base_year": 2026
+      },
+      "expected": {
+        "ok": false,
+        "error": "appraise_failed",
+        "message": "`other_costs` needs one number for each value in `costs`, or 0 if there are none."
+      }
+    }
+  ]
 }

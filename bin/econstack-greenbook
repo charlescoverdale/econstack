@@ -9,7 +9,10 @@
 #
 # Usage:
 #   echo '{"action": "version"}' | econstack-greenbook
-#   echo '{"action": "appraise", "costs": [...], "benefits": [...], ...}' | econstack-greenbook
+#   echo '{"action": "appraise", "costs": [...], "other_costs": [...], "benefits": [...], ...}' | econstack-greenbook
+#
+# Optimism bias (`ob`) raises `costs` and nothing else. Put capital costs in
+# `costs` and running costs in `other_costs`, one value for each year in both.
 #
 # Exit codes: 0 always (errors are reported in JSON, never via exit code).
 
@@ -101,6 +104,64 @@ dv <- function() {
   out
 }
 
+# Appraise a proposal, with optimism bias on `costs` and not on `other_costs`.
+# Fields are read with [[ ]], because $ would take `ob_mitigation` for `ob`.
+appraise <- function(s) {
+  costs <- as.numeric(s[["costs"]])
+  other <- s[["other_costs"]]
+  if (!is.null(other)) {
+    other <- as.numeric(other)
+    if (identical(other, 0)) other <- rep(0, length(costs))
+    if (length(other) != length(costs) || anyNA(other)) {
+      stop("`other_costs` needs one number for each value in `costs`, or 0 if there are none.", call. = FALSE)
+    }
+  }
+  ob <- s[["ob"]]
+  dimension <- s[["ob_dimension"]] %||% "capex"
+  mitigation <- as.numeric(s[["ob_mitigation"]] %||% 0)
+  args <- list(
+    costs = costs,
+    benefits = as.numeric(s[["benefits"]]),
+    years = if (!is.null(s[["years"]])) as.integer(s[["years"]]) else NULL,
+    schedule = s[["schedule"]] %||% "standard",
+    base_year = if (!is.null(s[["base_year"]])) as.integer(s[["base_year"]]) else NULL,
+    vintage = s[["vintage"]] %||% gb_vintage
+  )
+
+  # Ask the function, not the version number: development versions of 0.3.0
+  # exist with and without `other_costs`.
+  if ("other_costs" %in% names(formals(gb_appraise))) {
+    res <- do.call(gb_appraise, c(args, list(
+      ob = ob, ob_dimension = dimension, ob_mitigation = mitigation, other_costs = other
+    )))
+  } else {
+    if (!is.null(ob)) {
+      if (is.character(ob)) ob <- gb_optimism_bias(ob, dimension = dimension)
+      args$costs <- gb_apply_ob(costs, ob, mitigation = mitigation)
+    }
+    if (!is.null(other)) args$costs <- args$costs + other
+    res <- do.call(gb_appraise, args)
+    if (!is.null(ob)) {
+      res$optimism_bias <- ob * (1 - mitigation)
+      res$optimism_bias_unmitigated <- ob
+    }
+  }
+
+  # Say so when the bias reached every cost. Which costs are capital is for the
+  # caller to say, not for the bridge to guess.
+  if (isTRUE(res[["optimism_bias_unmitigated"]] != 0)) {
+    res$ob_applied_to <- if (is.null(other)) "all costs" else "costs"
+    if (is.null(other)) {
+      res$ob_note <- paste0(
+        "The optimism bias was applied to all costs, because `other_costs` was not given. ",
+        "HM Treasury's percentages are for ", if (dimension == "opex") "outsourced operating" else "capital",
+        " costs only: put the rest in `other_costs`, or send 0 if there are none."
+      )
+    }
+  }
+  res
+}
+
 # Dispatch
 if (action == "version") {
   emit(list(
@@ -113,27 +174,16 @@ if (action == "version") {
 }
 
 if (action == "appraise") {
-  costs <- spec$costs
-  benefits <- spec$benefits
-  if (is.null(costs) || is.null(benefits)) emit(list(ok = FALSE, error = "missing_costs_or_benefits"))
+  if (is.null(spec[["costs"]]) || is.null(spec[["benefits"]])) {
+    emit(list(ok = FALSE, error = "missing_costs_or_benefits"))
+  }
   # The Green Book sets no marginal excess tax burden, and greenbook no longer
   # has one. Refuse a request for it, so that it is not dropped in silence.
   if (isTRUE(spec$metb) || !is.null(spec$metb_rate)) {
     emit(list(ok = FALSE, error = "metb_not_supported",
-              message = "Multiply the costs by 1 + rate before calling, and say which framework sets the rate."))
+              message = "Multiply `costs` and `other_costs` by 1 + rate before calling, and say which framework sets the rate."))
   }
-  appraise_args <- list(
-    costs = as.numeric(costs),
-    benefits = as.numeric(benefits),
-    years = if (!is.null(spec$years)) as.integer(spec$years) else NULL,
-    schedule = spec$schedule %||% "standard",
-    ob = spec$ob,
-    ob_dimension = spec$ob_dimension %||% "capex",
-    ob_mitigation = as.numeric(spec$ob_mitigation %||% 0),
-    base_year = if (!is.null(spec$base_year)) as.integer(spec$base_year) else NULL,
-    vintage = gb_vintage
-  )
-  res <- tryCatch(do.call(gb_appraise, appraise_args), error = function(e) e$message)
+  res <- tryCatch(appraise(spec), error = function(e) e$message)
   if (is.character(res)) emit(list(ok = FALSE, error = "appraise_failed", message = res))
   emit(list(
     ok = TRUE,
@@ -141,7 +191,10 @@ if (action == "appraise") {
     bcr = unname(res$bcr),
     pv_costs = unname(res$pv_costs),
     pv_benefits = unname(res$pv_benefits),
-    optimism_bias = unname(res$optimism_bias),
+    optimism_bias = unname(res[["optimism_bias"]]),
+    optimism_bias_unmitigated = unname(res[["optimism_bias_unmitigated"]]),
+    ob_applied_to = res[["ob_applied_to"]],
+    ob_note = res[["ob_note"]],
     stpr_vintage = gb_vintage,
     costs_adjusted = unname(res$costs),
     benefits_adjusted = unname(res$benefits),
@@ -262,15 +315,10 @@ if (action == "dist_weighted_npv") {
 
 if (action == "validate") {
   app_spec <- spec$appraisal %||% spec
-  costs <- as.numeric(app_spec$costs %||% 0)
-  benefits <- as.numeric(app_spec$benefits %||% 0)
-  if (length(costs) == 0 || length(benefits) == 0) {
+  if (length(app_spec[["costs"]]) == 0 || length(app_spec[["benefits"]]) == 0) {
     emit(list(ok = FALSE, error = "validate_needs_costs_benefits"))
   }
-  app <- tryCatch(
-    gb_appraise(costs = costs, benefits = benefits),
-    error = function(e) e$message
-  )
+  app <- tryCatch(appraise(app_spec), error = function(e) e$message)
   if (is.character(app)) emit(list(ok = FALSE, error = "build_appraisal_failed", message = app))
   res <- tryCatch(gb_validate(app), error = function(e) e$message)
   if (is.character(res)) emit(list(ok = FALSE, error = "validate_failed", message = res))
