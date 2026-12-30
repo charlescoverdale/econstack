@@ -265,7 +265,7 @@ VfM category (uk-gb only):
 
 #### 2.12 Distributional weighting (`--distributional`)
 
-When set, weight each group's own gains and losses by its income relative to national median equivalised income, eta = 1.25 (Green Book, October 2026, paragraphs 7.9 to 7.13; 1.3 before). Do not weight costs that others pay, such as public spending: pass them as `other_costs`, and they are taken off unweighted. `reference` is the national median, in the same units as the incomes. Bridge action: `dist_weighted_npv`, once per group. It returns the weighted and the unweighted NPV: show both. Add Table 8 (Distributionally weighted NPV by stakeholder group) to the output.
+When set, weight each group's own gains and losses by its income relative to national median equivalised income, eta = 1.25 (Green Book, October 2026, paragraphs 7.9 to 7.13; 1.3 before). Do not weight costs that others pay, such as public spending: pass them as `other_costs`, and they are taken off unweighted. `reference` is the national median, in the same units as the incomes. Bridge action: `dist_weighted_npv`, once per group, with the shared costs in one of the calls only, so that they come off the total once. It returns the weighted and the unweighted NPV: show both. Add Table 8 (Distributionally weighted NPV by stakeholder group) to the output.
 
 ```
 echo '{"action":"dist_weighted_npv","gains":[...],"recipient_income":[...],"reference":<national median>,"other_costs":[...]}' | bridge
